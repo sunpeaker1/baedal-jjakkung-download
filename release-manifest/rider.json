@@ -1,10 +1,11 @@
 {
   "name": "라이더짝꿍",
-  "version": "V1.58.100 TEST",
+  "version": "V1.58.157 TEST",
   "sourceRepo": "sunpeaker1/rider-jjakkung-app",
-  "sourceType": "release",
-  "sourceTag": "test-v1.58.100",
-  "sourceAsset": "RiderJjakkung-V1.58.100-debug.apk",
+  "sourceType": "verified_public_url",
+  "sourceUrl": "https://baedal-jjakkung-download.vercel.app/api/rider-public-v157",
+  "sourceSha256": "814a576da63671185c5c01d8657b979642f39008ff27af18ee897b93ed1fcfab",
+  "sourceBytes": 54938901,
   "publicReleaseTag": "rider-latest",
   "publicAssetName": "RiderJjakkung-latest.apk"
 }

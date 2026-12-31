@@ -22,16 +22,8 @@ jobs:
     steps:
       - name: Checkout public download repository
         uses: actions/checkout@v4
-
-      - name: Check source token
-        shell: bash
-        env:
-          APP_SOURCE_READ_TOKEN: ${{ secrets.APP_SOURCE_READ_TOKEN }}
-        run: |
-          if [ -z "$APP_SOURCE_READ_TOKEN" ]; then
-            echo "APP_SOURCE_READ_TOKEN repository secret is required."
-            exit 1
-          fi
+        with:
+          fetch-depth: 0
 
       - name: Publish fixed latest APK assets
         shell: bash
@@ -39,10 +31,14 @@ jobs:
           SOURCE_TOKEN: ${{ secrets.APP_SOURCE_READ_TOKEN }}
           DEST_TOKEN: ${{ github.token }}
           MANIFEST_INPUT: ${{ github.event.inputs.manifest || 'all' }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
 
-          if [ "$MANIFEST_INPUT" = "all" ]; then
+          if [ "$EVENT_NAME" = "push" ]; then
+            mapfile -t MANIFESTS < <(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" -- release-manifest/ | grep -E '^release-manifest/[^/]+[.]json$' | sort)
+          elif [ "$MANIFEST_INPUT" = "all" ]; then
             mapfile -t MANIFESTS < <(find release-manifest -maxdepth 1 -type f -name '*.json' | sort)
           else
             MANIFESTS=("release-manifest/$MANIFEST_INPUT")
@@ -67,7 +63,18 @@ jobs:
             source_apk="$workdir/source.apk"
             public_apk="$workdir/$public_asset"
 
-            if [ "$source_type" = "release" ]; then
+            if [ "$source_type" = "verified_public_url" ]; then
+              source_url=$(jq -er '.sourceUrl' "$manifest")
+              expected_sha=$(jq -er '.sourceSha256' "$manifest")
+              expected_size=$(jq -er '.sourceBytes' "$manifest")
+              [[ "$source_url" == "https://baedal-jjakkung-download.vercel.app/api/rider-public-v157" ]]
+              [[ "$expected_sha" =~ ^[a-f0-9]{64}$ ]]
+              [[ "$expected_size" =~ ^[0-9]+$ ]]
+              curl --fail --silent --show-error --location --max-time 180 "$source_url" -o "$source_apk"
+              test "$(wc -c < "$source_apk")" -eq "$expected_size"
+              printf '%s  %s\n' "$expected_sha" "$source_apk" | sha256sum --check -
+            elif [ "$source_type" = "release" ]; then
+              test -n "$SOURCE_TOKEN"
               source_tag=$(jq -r '.sourceTag' "$manifest")
               source_asset=$(jq -r '.sourceAsset' "$manifest")
 
@@ -90,6 +97,7 @@ jobs:
                 "https://api.github.com/repos/$source_repo/releases/assets/$asset_id" \
                 -o "$source_apk"
             elif [ "$source_type" = "file" ]; then
+              test -n "$SOURCE_TOKEN"
               source_ref=$(jq -r '.sourceRef' "$manifest")
               source_path=$(jq -r '.sourcePath' "$manifest")
               encoded_ref=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$source_ref")
@@ -125,5 +133,11 @@ jobs:
                 --notes "$app_name 공개 다운로드 최신본: $version"
             fi
 
+            if [ "$source_type" = "verified_public_url" ]; then
+              curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+                "https://github.com/$GITHUB_REPOSITORY/releases/download/$release_tag/$public_asset" \
+                -o "$workdir/public-check.apk"
+              printf '%s  %s\n' "$expected_sha" "$workdir/public-check.apk" | sha256sum --check -
+            fi
             echo "Published $app_name $version -> $release_tag/$public_asset"
           done
